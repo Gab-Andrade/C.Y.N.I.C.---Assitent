@@ -7,7 +7,7 @@ import chromadb
 import google.generativeai as genai
 from groq import Groq
 
-from app import preferencias
+from app import monitor_caronas, preferencias
 from app.config import MEMORIA_DIR
 from app.skills.sistema_local import abrir_programa, tocar_musica
 from app.skills.workspace_google import ler_agenda, ler_emails
@@ -190,9 +190,55 @@ def comando_email(texto_usuario):
     return "Acesso ao e-mail desligado. Sua caixa de entrada está a salvo de mim."
 
 
+_DIAS_TRECHO = [
+    (re.compile(r"\bsexta", re.I), "sex-ida"),
+    (re.compile(r"\bs[aá]bado", re.I), "sab-ida"),
+    (re.compile(r"\bdomingo", re.I), "dom-volta"),
+]
+
+
+def _trechos_citados(texto):
+    if re.search(r"\bde sempre\b", texto, re.I):
+        return list(monitor_caronas.caronas.PADRAO_DE_SEMPRE)
+    return [tid for rx, tid in _DIAS_TRECHO if rx.search(texto)]
+
+
+def comando_caronas(texto_usuario):
+    """Comandos de carona tratados sem passar pela IA. Devolve a resposta ou None."""
+    t = texto_usuario or ""
+    if not re.search(r"carona|blabla|\bde sempre\b|\bnenhuma\b|sexta|s[aá]bado|domingo", t, re.I):
+        return None
+
+    # "achei a carona de sexta" / "já tenho carona pra domingo"
+    if re.search(r"\b(achei|encontrei|consegui|j[aá] tenho|fechei|reservei)\b", t, re.I) and re.search(r"carona", t, re.I):
+        ids = _trechos_citados(t)
+        if not ids:
+            ativos = monitor_caronas.caronas.trechos_ativos()
+            ids = [ativos[0]["id"]] if len(ativos) == 1 else []
+        if not ids:
+            return "Achou qual? Diga o dia: sexta, sábado ou domingo."
+        for tid in ids:
+            monitor_caronas.marcar_encontrada(tid)
+        return "Ótimo, parei de procurar esse trecho. Finalmente algo resolvido sem mim."
+
+    # "abre as caronas" / "procura carona agora"
+    if re.search(r"\b(abre|abrir|abra|procura|procurar|olha|olhar|busca|buscar|verifica|verificar)\b", t, re.I) and re.search(r"carona", t, re.I):
+        return monitor_caronas.abrir_buscas()
+
+    # Resposta à pergunta da semana, ou "minhas caronas da semana são sexta e domingo"
+    definindo = monitor_caronas.perguntou_semana or re.search(r"carona.*semana|semana.*carona|quero carona", t, re.I)
+    if definindo:
+        if re.search(r"\bnenhuma\b|\bnão quero\b|\bnao quero\b", t, re.I):
+            return monitor_caronas.definir_semana([])
+        ids = _trechos_citados(t)
+        if ids:
+            return monitor_caronas.definir_semana(ids)
+    return None
+
+
 def consultar_ia(texto_usuario):
     """Orquestrador Central: busca memória, pergunta à IA, executa ações locais e salva a lembrança."""
-    resposta_cmd = comando_email(texto_usuario)
+    resposta_cmd = comando_email(texto_usuario) or comando_caronas(texto_usuario)
     if resposta_cmd:
         return resposta_cmd
 

@@ -515,6 +515,11 @@ function conectar() {
     ws.onmessage = (e) => {
         let d;
         try { d = JSON.parse(e.data); } catch (_) { return; }
+        if (typeof d.estado === 'string' && /carona/.test(d.estado)) {
+            if (window.cynicCaronas) window.cynicCaronas.tratar(d);
+            if (d.mensagem) registrar('sistema', d.mensagem, true);
+            return;
+        }
         aplicar(d);
         if (d.estado === 'respondendo') carregarEmail(); // pode ter mudado por voz
     };
