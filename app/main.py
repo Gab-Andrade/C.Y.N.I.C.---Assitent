@@ -14,6 +14,9 @@ import io
 import queue
 from faster_whisper import WhisperModel
 
+from pydantic import BaseModel
+
+from app import preferencias
 from app.config import STATIC_DIR
 from app.cerebro import consultar_ia, IA_ATIVA
 
@@ -21,6 +24,15 @@ pygame.mixer.init()
 app = FastAPI()
 
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+
+
+@app.middleware("http")
+async def sem_cache_na_interface(request, call_next):
+    """Faz o navegador revalidar a interface, para ver as mudanças sem precisar limpar o cache."""
+    resposta = await call_next(request)
+    if request.url.path == "/" or request.url.path.startswith("/static/"):
+        resposta.headers["Cache-Control"] = "no-cache"
+    return resposta
 
 print("Iniciando motores... Carregando o FASTER-Whisper.")
 model_whisper = WhisperModel("small", device="cpu", compute_type="int8")
@@ -211,6 +223,21 @@ def motor_de_audicao(loop, websocket, parar):
                     time.sleep(1)
     except Exception as e:
         print(f"Erro ao abrir o microfone: {e}")
+
+
+class EstadoEmail(BaseModel):
+    ativo: bool
+
+
+@app.get("/api/preferencias")
+async def ler_preferencias():
+    return {"email_ativo": preferencias.email_ativo()}
+
+
+@app.post("/api/email")
+async def alterar_email(estado: EstadoEmail):
+    preferencias.definir_email(estado.ativo)
+    return {"email_ativo": preferencias.email_ativo()}
 
 
 @app.websocket("/ws")

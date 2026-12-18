@@ -7,6 +7,7 @@ import chromadb
 import google.generativeai as genai
 from groq import Groq
 
+from app import preferencias
 from app.config import MEMORIA_DIR
 from app.skills.sistema_local import abrir_programa, tocar_musica
 from app.skills.workspace_google import ler_agenda, ler_emails
@@ -33,8 +34,21 @@ system_instruction = (
     "para tocar uma música use [TOCAR: nome da música e artista]. "
     "Exemplo: 'Como queira. Colocando isso para você. [TOCAR: Evidências Chitãozinho e Xororó]'"
     "Se o humano pedir para checar a agenda ou os compromissos, adicione no final da resposta a tag: [LER_AGENDA]. "
+)
+
+INSTRUCAO_EMAIL_LIGADO = (
     "Se o humano pedir para checar os e-mails, adicione no final da resposta a tag: [LER_EMAILS]. "
 )
+INSTRUCAO_EMAIL_DESLIGADO = (
+    "O acesso aos e-mails está desligado pelo humano: nunca use a tag [LER_EMAILS]. "
+    "Se ele pedir os e-mails, diga que o acesso está desligado e que ele pode dizer 'liga o e-mail'. "
+)
+
+
+def instrucao_sistema():
+    """Monta a instrução do sistema conforme as preferências atuais (ex.: e-mail ligado ou não)."""
+    extra = INSTRUCAO_EMAIL_LIGADO if preferencias.email_ativo() else INSTRUCAO_EMAIL_DESLIGADO
+    return system_instruction + extra
 
 # =================================================================
 # MEMÓRIA DE LONGO PRAZO (CHROMADB)
@@ -66,13 +80,13 @@ def salvar_memoria(texto_usuario, texto_resposta):
 # =================================================================
 # INICIALIZAÇÃO DAS IAS
 # =================================================================
-model_gemini = None
 if CHAVE_API_GEMINI:
     genai.configure(api_key=CHAVE_API_GEMINI)
-    model_gemini = genai.GenerativeModel(
-        model_name=MODELO_GEMINI,
-        system_instruction=system_instruction
-    )
+
+
+def _modelo_gemini():
+    """Cria o modelo Gemini com a instrução atual (muda quando o e-mail é ligado/desligado)."""
+    return genai.GenerativeModel(model_name=MODELO_GEMINI, system_instruction=instrucao_sistema())
 
 client_groq = Groq(api_key=CHAVE_API_GROQ, timeout=20.0) if CHAVE_API_GROQ else None
 
@@ -109,7 +123,7 @@ def _partes_groq(texto_enriquecido):
     stream = client_groq.chat.completions.create(
         model=MODELO_GROQ,
         messages=[
-            {"role": "system", "content": system_instruction},
+            {"role": "system", "content": instrucao_sistema()},
             {"role": "user", "content": texto_enriquecido}
         ],
         temperature=0.7,
@@ -122,7 +136,7 @@ def _partes_groq(texto_enriquecido):
 
 
 def _partes_gemini(texto_enriquecido):
-    for chunk in model_gemini.generate_content(texto_enriquecido, stream=True):
+    for chunk in _modelo_gemini().generate_content(texto_enriquecido, stream=True):
         try:
             if chunk.text:
                 yield chunk.text
@@ -138,7 +152,7 @@ def consultar_ia_stream(texto_enriquecido):
                 raise RuntimeError("variável de ambiente GROQ_API_KEY não definida")
             partes = _partes_groq(texto_enriquecido)
         elif IA_ATIVA == "GEMINI":
-            if model_gemini is None:
+            if not CHAVE_API_GEMINI:
                 raise RuntimeError("variável de ambiente GEMINI_API_KEY não definida")
             partes = _partes_gemini(texto_enriquecido)
         else:
@@ -156,8 +170,32 @@ def _executar_em_segundo_plano(funcao, rotulo, argumento):
     threading.Thread(target=tarefa, daemon=True).start()
 
 
+_CMD_EMAIL = re.compile(
+    r"\b(?P<acao>liga|ligar|ative|ativa|ativar|libera|liberar|desliga|desligar|desative|desativa|desativar|"
+    r"bloqueia|bloquear|trava|travar|destrava|destravar)\b[^.?!]{0,25}?\be-?mails?\b",
+    re.IGNORECASE,
+)
+_ACOES_LIGAR = {"liga", "ligar", "ative", "ativa", "ativar", "libera", "liberar", "destrava", "destravar"}
+
+
+def comando_email(texto_usuario):
+    """Reconhece 'liga/desliga o e-mail' sem passar pela IA. Devolve a resposta ou None."""
+    m = _CMD_EMAIL.search(texto_usuario or "")
+    if not m:
+        return None
+    ligar = m.group("acao").lower() in _ACOES_LIGAR
+    preferencias.definir_email(ligar)
+    if ligar:
+        return "Acesso ao e-mail liberado. Agora posso bisbilhotar sua caixa de entrada quando você pedir."
+    return "Acesso ao e-mail desligado. Sua caixa de entrada está a salvo de mim."
+
+
 def consultar_ia(texto_usuario):
     """Orquestrador Central: busca memória, pergunta à IA, executa ações locais e salva a lembrança."""
+    resposta_cmd = comando_email(texto_usuario)
+    if resposta_cmd:
+        return resposta_cmd
+
     contexto = buscar_contexto(texto_usuario)
     prompt_enriquecido = contexto + "MENSAGEM ATUAL DO HUMANO: " + texto_usuario
     resposta_completa = " ".join(consultar_ia_stream(prompt_enriquecido))
@@ -182,7 +220,7 @@ def consultar_ia(texto_usuario):
         resposta_completa += f" A propósito, verifiquei a sua agenda: {dados_agenda}"
 
     if "[LER_EMAILS]" in resposta_completa or "[LEREMAILS]" in resposta_completa:
-        dados_emails = ler_emails()
+        dados_emails = ler_emails()  # ler_emails respeita o liga/desliga
         print(f"\n[C.Y.N.I.C. Workspace] {dados_emails}\n")
         resposta_completa = resposta_completa.replace("[LER_EMAILS]", "").replace("[LEREMAILS]", "").strip()
         resposta_completa += f" A propósito, verifiquei os seus e-mails: {dados_emails}"

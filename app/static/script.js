@@ -42,7 +42,7 @@ const el = {
     fps: $('m-fps'), mem: $('m-mem'), lat: $('m-lat'), med: $('m-med'),
     turnos: $('m-turnos'), up: $('m-up'),
     bNucleo: $('b-nucleo'), bSinapses: $('b-sinapses'), bFluxo: $('b-fluxo'),
-    btnQ: $('b-q'), btnM: $('b-m'), btnF: $('b-f'),
+    btnQ: $('b-q'), btnM: $('b-m'), btnE: $('b-e'), btnF: $('b-f'),
     boot: $('boot'), bootLinhas: $('boot-linhas')
 };
 
@@ -510,11 +510,13 @@ function conectar() {
         definirEstado('pronto');
         mostrarMensagem('Enlace estabelecido. Aguardando o núcleo...');
         tentarFecharBoot();
+        carregarEmail();
     };
     ws.onmessage = (e) => {
         let d;
         try { d = JSON.parse(e.data); } catch (_) { return; }
         aplicar(d);
+        if (d.estado === 'respondendo') carregarEmail(); // pode ter mudado por voz
     };
     ws.onclose = () => {
         wsAberto = false;
@@ -621,6 +623,32 @@ function mudarQualidade(q, auto) {
     atualizarDicas();
     if (auto) registrar('sistema', 'FPS baixo: qualidade reduzida para ' + QUALIDADES[q].nome + '.', true);
 }
+/* ---------- liga/desliga do e-mail (salvo no servidor) ---------- */
+let emailAtivo = false;
+function mostrarEmail() {
+    el.btnE.textContent = '[E] E-mail: ' + (emailAtivo ? 'ON' : 'OFF');
+}
+async function carregarEmail() {
+    try {
+        const r = await fetch('/api/preferencias');
+        emailAtivo = !!(await r.json()).email_ativo;
+        mostrarEmail();
+    } catch (_) { /* servidor fora do ar: tenta de novo ao reconectar */ }
+}
+async function alternarEmail() {
+    try {
+        const r = await fetch('/api/email', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ativo: !emailAtivo })
+        });
+        emailAtivo = !!(await r.json()).email_ativo;
+        mostrarEmail();
+        registrar('sistema', 'Acesso ao e-mail ' + (emailAtivo ? 'LIGADO.' : 'DESLIGADO.'), true);
+    } catch (_) {
+        registrar('sistema', 'Não consegui alterar o acesso ao e-mail (sem conexão).', true);
+    }
+}
 function telaCheia() {
     if (document.fullscreenElement) document.exitFullscreen();
     else document.documentElement.requestFullscreen().catch(() => {});
@@ -630,10 +658,12 @@ window.addEventListener('keydown', (e) => {
     const k = e.key.toLowerCase();
     if (k === 'q') mudarQualidade((qualidade + 2) % 3);
     else if (k === 'm') alternarMic();
+    else if (k === 'e') alternarEmail();
     else if (k === 'f') telaCheia();
 });
 el.btnQ.addEventListener('click', () => mudarQualidade((qualidade + 2) % 3));
 el.btnM.addEventListener('click', alternarMic);
+el.btnE.addEventListener('click', alternarEmail);
 el.btnF.addEventListener('click', telaCheia);
 
 /* =====================================================================

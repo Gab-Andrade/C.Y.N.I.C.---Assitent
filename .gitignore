@@ -12,3 +12,4 @@ app/credentials/credentials.json
 app/tokens/token.json
 app/storage/memoria_cynic/**
 !app/storage/memoria_cynic/.gitkeep
+app/storage/preferencias.json
