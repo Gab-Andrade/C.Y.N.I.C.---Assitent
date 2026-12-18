@@ -3,6 +3,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 import asyncio
 import collections
+import contextlib
 import sounddevice as sd
 import numpy as np
 import threading
@@ -14,13 +15,34 @@ import io
 import queue
 from faster_whisper import WhisperModel
 
+from pydantic import BaseModel
+
+from app import avisos, monitor_caronas, preferencias
 from app.config import STATIC_DIR
 from app.cerebro import consultar_ia, IA_ATIVA
 
 pygame.mixer.init()
-app = FastAPI()
+
+
+@contextlib.asynccontextmanager
+async def ciclo_de_vida(_app):
+    avisos.configurar(asyncio.get_running_loop(), fila_texto.put)
+    monitor_caronas.iniciar()
+    yield
+
+
+app = FastAPI(lifespan=ciclo_de_vida)
 
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+
+
+@app.middleware("http")
+async def sem_cache_na_interface(request, call_next):
+    """Faz o navegador revalidar a interface, para ver as mudanças sem precisar limpar o cache."""
+    resposta = await call_next(request)
+    if request.url.path == "/" or request.url.path.startswith("/static/"):
+        resposta.headers["Cache-Control"] = "no-cache"
+    return resposta
 
 print("Iniciando motores... Carregando o FASTER-Whisper.")
 model_whisper = WhisperModel("small", device="cpu", compute_type="int8")
@@ -213,9 +235,76 @@ def motor_de_audicao(loop, websocket, parar):
         print(f"Erro ao abrir o microfone: {e}")
 
 
+class EstadoEmail(BaseModel):
+    ativo: bool
+
+
+@app.get("/api/preferencias")
+async def ler_preferencias():
+    return {"email_ativo": preferencias.email_ativo()}
+
+
+@app.post("/api/email")
+async def alterar_email(estado: EstadoEmail):
+    preferencias.definir_email(estado.ativo)
+    return {"email_ativo": preferencias.email_ativo()}
+
+
+# ---------------- Caronas (BlaBlaCar) ----------------
+class SemanaCaronas(BaseModel):
+    trechos: list[str]
+
+
+class BuscaCaronas(BaseModel):
+    origem: str
+    destino: str
+    data: str
+    busca: dict
+
+
+class TrajetoCarona(BaseModel):
+    trecho: str
+    id: str
+    legs: list
+
+
+@app.get("/api/caronas")
+async def caronas_estado():
+    return monitor_caronas.resumo()
+
+
+@app.post("/api/caronas")
+async def caronas_definir(semana: SemanaCaronas):
+    return {"mensagem": monitor_caronas.definir_semana(semana.trechos), **monitor_caronas.resumo()}
+
+
+@app.post("/api/caronas/abrir")
+async def caronas_abrir():
+    return {"mensagem": await asyncio.to_thread(monitor_caronas.abrir_buscas)}
+
+
+@app.post("/api/caronas/{id_trecho}/encontrada")
+async def caronas_encontrada(id_trecho: str, encontrada: bool = True):
+    return {"ok": monitor_caronas.marcar_encontrada(id_trecho, encontrada), **monitor_caronas.resumo()}
+
+
+@app.post("/api/caronas/busca")
+async def caronas_busca(b: BuscaCaronas):
+    """Chamado pela extensão do Chrome com os resultados da busca que o Gabriel abriu."""
+    return monitor_caronas.analisar_busca(b.origem, b.destino, b.data, b.busca)
+
+
+@app.post("/api/caronas/trajeto")
+async def caronas_trajeto(t: TrajetoCarona):
+    """Chamado pela extensão com o trajeto completo de uma carona candidata."""
+    return monitor_caronas.analisar_trajeto(t.trecho, t.id, t.legs)
+
+
 @app.websocket("/ws")
 async def websocket_endpoint(websocket: WebSocket):
     await websocket.accept()
+    await avisos.conectar(websocket)
+    monitor_caronas.ao_conectar()
     loop = asyncio.get_running_loop()
     parar = threading.Event()
     threading.Thread(target=motor_de_audicao, args=(loop, websocket, parar), daemon=True).start()
@@ -227,3 +316,4 @@ async def websocket_endpoint(websocket: WebSocket):
         pass
     finally:
         parar.set()
+        avisos.desconectar(websocket)

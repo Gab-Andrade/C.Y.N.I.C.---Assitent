@@ -1,0 +1,21 @@
+{
+  "manifest_version": 3,
+  "name": "C.Y.N.I.C. Caronas",
+  "version": "1.0.0",
+  "description": "Lê as buscas do BlaBlaCar que você abriu e manda para o C.Y.N.I.C. filtrar. Não reserva nada.",
+  "host_permissions": ["http://127.0.0.1:8000/*"],
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [
+    {
+      "matches": ["https://www.blablacar.com.br/search*"],
+      "js": ["pagina.js"],
+      "world": "MAIN",
+      "run_at": "document_idle"
+    },
+    {
+      "matches": ["https://www.blablacar.com.br/search*"],
+      "js": ["ponte.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

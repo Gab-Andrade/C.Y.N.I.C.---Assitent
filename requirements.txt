@@ -1,3 +1,4 @@
+audioop-lts; python_version >= "3.13"
 chromadb
 edge-tts
 fastapi
@@ -8,7 +9,7 @@ google-generativeai
 groq
 numpy
 pydub
-pygame
+pygame-ce
 sounddevice
 spotipy
 uvicorn[standard]

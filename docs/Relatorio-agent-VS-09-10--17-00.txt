@@ -1,0 +1,96 @@
+Relatório da reorganização do C.Y.N.I.C.
+Este relatório registra o que foi feito desde o pedido para organizar o código, incluindo correções feitas depois, verificações realizadas e erros meus durante o processo. Não estou fazendo novas alterações agora.
+
+Resultado atual
+O código principal está sob app/, com integrações em app/skills/. O README voltou a ser uma página inicial curta; a documentação detalhada está em docs/.
+
+"""
+.
+├── app/
+│   ├── main.py
+│   ├── cerebro.py
+│   ├── config.py
+│   ├── skills/
+│   │   ├── sistema_local.py
+│   │   └── workspace_google.py
+│   ├── credentials/
+│   ├── tokens/
+│   ├── storage/
+│   │   ├── memoria_cynic/
+│   │   ├── audios/
+│   │   └── logs/
+│   └── static/
+├── docs/
+│   ├── arquitetura.md
+│   └── guia-completo.md
+├── reports/
+│   ├── relatorio-geral.txt
+│   └── relatorio-08-10.txt
+├── README.md
+└── requirements.txt
+"""
+
+O Spotify permanece dentro de sistema_local.py, como você pediu. Não criei spotify.py.
+
+Mudanças feitas
+1. Código e imports
+Organizei a implementação principal em app/main.py e app/cerebro.py.
+Coloquei as ações locais e Spotify em app/skills/sistema_local.py.
+Coloquei Google Calendar, Gmail e autenticação OAuth em app/skills/workspace_google.py.
+Criei arquivos __init__.py para app/ e app/skills/, para que sejam pacotes Python.
+Ajustei os imports do código para usar o pacote app.
+Removi os quatro módulos Python da raiz — main.py, cerebro.py, sistema_local.py e workspace_google.py. Portanto, os módulos antigos não ficaram como pontes de compatibilidade.
+2. Caminhos e dados locais
+Criei app/config.py para reunir caminhos absolutos da aplicação. Ele define os diretórios dos arquivos estáticos, das credenciais e tokens, da memória, dos áudios e dos logs.
+
+O código passa a usar esses caminhos centralizados. A ideia é não depender de strings relativas como ./memoria_cynic nem de qual pasta o terminal considera como diretório atual.
+
+Também:
+
+Movi o frontend para app/static/.
+Movi o banco local do ChromaDB para app/storage/memoria_cynic/.
+Movi credentials.json para app/credentials/credentials.json e token.json para app/tokens/token.json. Antes de remover as cópias antigas, comparei os hashes e confirmei que o conteúdo era idêntico.
+Movi os arquivos de áudio de teste (temp_audio.wav, teste.mp3, teste2.mp3 e teste3.mp3) para app/storage/audios/.
+Movi relatorio-08-10.txt para reports/relatorio-08-10.txt.
+Configurei o .gitignore para ignorar credenciais, tokens e os dados persistentes da memória.
+3. Documentação
+Deixei README.md como página de entrada: descrição curta, comando para iniciar, endereço local e links.
+Coloquei o manual detalhado em docs/guia-completo.md. Ele documenta instalação, configuração, IA, Google, Spotify, execução, interface, privacidade, problemas comuns e limitações.
+Atualizei docs/arquitetura.md com os componentes, responsabilidades dos módulos e o fluxo da conversa.
+Corrigi reports/relatorio-geral.txt, que ainda dizia incorretamente que os módulos antigos permaneciam como pontes.
+O guia registra também que o botão M do navegador é usado para a visualização de áudio; não liga nem desliga o microfone que o backend abre no computador servidor.
+
+4. Dependências
+Atualizei requirements.txt para refletir as bibliotecas importadas pelo código, incluindo ChromaDB, Faster Whisper, Edge TTS, Pydub, Pygame, Spotipy, Google API/OAuth e a biblioteca de IA Gemini que corresponde ao import existente no projeto.
+
+Não instalei dependências. A alteração foi no manifesto; não executei uma instalação nova.
+
+"""python -m uvicorn app.main:app --host 127.0.0.1 --port 8000"""
+
+5. Comando de execução
+O comando local documentado é:
+
+
+Com o ambiente virtual ativo e o terminal na raiz do repositório, ele inicia um novo processo do servidor. A interface é acessada em http://localhost:8000. Para encerrar esse processo, usa-se Ctrl+C no terminal.
+
+Também documentei --reload como opção de desenvolvimento, não como requisito. O endereço 0.0.0.0 foi substituído na recomendação de uso local por 127.0.0.1, que não expõe o servidor às demais interfaces de rede.
+
+Erros meus durante o trabalho
+Comecei copiando em vez de movendo. Na primeira organização, criei os módulos novos dentro de app/, mas mantive os antigos na raiz como wrappers de compatibilidade. Isso contrariava o objetivo de deixar a raiz limpa. Depois removi esses wrappers e deixei os módulos somente em seus lugares novos.
+
+Copiei os arquivos locais antes de limpar as cópias antigas. Credenciais, token, memória e frontend ficaram temporariamente duplicados. Verifiquei as cópias antes de remover os caminhos antigos. Os áudios e o relatório também foram movidos depois para seus diretórios finais.
+
+Deixei um README grande demais. Primeiro escrevi o manual completo dentro do README, que chegou a cerca de 400 linhas. Você esclareceu que queria o README como porta de entrada. Então transferi o manual para docs/guia-completo.md e reduzi o README.
+
+Passei comandos de inicialização diferentes sem explicar de imediato a diferença. Recomendei 0.0.0.0 e --reload quando o uso pretendido era local. Depois expliquei e corrigi a recomendação para 127.0.0.1; --reload ficou como opção para desenvolvimento.
+
+A primeira tentativa de compilar com python falhou porque esse comando não estava disponível no PATH. Repeti a verificação usando o Python do .venv, que funcionou. A execução de py_compile também atualizou um arquivo de bytecode rastreado na raiz, __pycache__/main.cpython-314.pyc. Esse arquivo apareceu como modificado no git status; não o reverti, para não sobrescrever sem autorização uma alteração de worktree.
+
+Verificações e o que ainda não foi validado
+A compilação de sintaxe dos módulos reorganizados passou usando o Python do .venv.
+Verifiquei que os caminhos configurados em app/config.py apontavam para credenciais, token, memória, áudios e frontend existentes naquele ambiente.
+git diff --check passou para as alterações de documentação e manifesto.
+Não executei uma validação ponta a ponta de microfone, transcrição, APIs Groq/Gemini, TTS, Google OAuth ou Spotify. A sintaxe e os caminhos não comprovam que todas as integrações estejam funcionais.
+Você relatou que abriu a interface no localhost; eu não iniciei nem controlei esse servidor.
+O estado do Git mostrou outras exclusões na raiz, em zhtmlperfeito/ e em ztestesIA/. Como não foram feitas pelas ações que usei para mover os arquivos descritos aqui, não as atribuo a esta reorganização.
+Em resumo: a estrutura foi reorganizada e documentada, mas o sistema ainda precisa de validação funcional das integrações e do ciclo completo de voz.

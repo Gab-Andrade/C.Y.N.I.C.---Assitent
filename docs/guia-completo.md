@@ -399,3 +399,19 @@ Confirme que o arquivo OAuth está no caminho correto, que as APIs estão habili
 - [Arquitetura](arquitetura.md): visão resumida da organização dos módulos.
 - [Relatório geral](../reports/relatorio-geral.txt): registro da reorganização do projeto.
 - [Relatório de 08-10](../reports/relatorio-08-10.txt): relatório histórico de alterações do HUD e do pipeline de áudio. Por ser um registro de uma etapa anterior, algumas descrições podem não refletir os valores atuais do código.
+
+## Monitor de caronas (BlaBlaCar)
+
+O C.Y.N.I.C. ajuda a achar caronas entre Uberlândia, Ribeirão Preto e São Joaquim da Barra. Ele **só lê e avisa**: nunca pede reserva, nunca faz login e nunca paga.
+
+Como funciona:
+
+1. **Trechos da semana:** na primeira vez em que a interface abre na semana, ele pergunta quais caronas você quer (sexta ida 15h–17h, sábado ida 6h–9h, domingo volta depois das 16h). Responda por voz ("as de sempre", "sexta e domingo", "nenhuma") ou pelo painel **[C] Caronas**.
+2. **Lembretes às 8h, 13h e 19h:** aparece um aviso na tela e por voz. Diga "abre as caronas" ou clique em "Abrir buscas": as buscas de ida e volta abrem no seu navegador.
+3. **Extensão do Chrome** (`app/extensao_chrome`): lê a busca que você abriu, confere o trajeto de até 10 caronas e manda para o C.Y.N.I.C. Instalação: `chrome://extensions` → Modo do desenvolvedor → Carregar sem compactação → pasta `app/extensao_chrome`. O servidor precisa estar rodando.
+4. **Filtro de rota:** só avisa carona que sai da cidade de origem (ou a até 100 km), sem nenhuma parada antes do embarque a mais de 100 km da origem, e que desembarca no destino. Depois do desembarque o motorista pode seguir para qualquer lugar.
+5. **Aviso:** cartão fixo na tela, com "Abrir no BlaBlaCar" e "Achei minha carona", e aviso por voz. Ao marcar "Achei minha carona" (ou dizer "achei a carona de sexta"), aquele trecho para de ser verificado.
+
+Por que não é 100% automático: o BlaBlaCar não tem API pública, os termos de uso (seção 11.1) proíbem robôs de coleta de dados, e o site bloqueia navegadores automatizados. Por isso a busca é sempre aberta por você, no seu navegador.
+
+Os dados da semana ficam em `app/storage/caronas.json` (não versionado). Testes: `.\.venv\Scripts\python.exe -m unittest discover tests`.
